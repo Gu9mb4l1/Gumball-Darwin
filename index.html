@@ -57,6 +57,9 @@
   #intro .big { font-size:96px; line-height:1; color:#ff5ca8; text-shadow:0 0 40px #ff2d8d; animation:pulse 1.3s infinite; }
   #intro p { margin:0; font:italic 30px Georgia, serif; text-shadow:0 0 18px #ff2d8d; }
   #start { margin-top:18px; font-size:24px; }
+  #hint { position:fixed; left:12px; top:calc(92px + env(safe-area-inset-top)); padding:8px 14px; border-radius:20px; background:#ff5ca8; font-size:13px; opacity:0; transition:opacity .4s; pointer-events:none; }
+  #widget { animation:drop .8s cubic-bezier(.3,1.4,.5,1); }
+  @keyframes drop { from { transform:translateY(-120%); } }
 </style>
 </head>
 <body>
@@ -83,11 +86,12 @@
     <div id="spot"></div>
   </div></div>
 </div>
+<div id="hint">Tap the play button to start the music</div>
 <div id="intro">
   <div class="big">♥&#xFE0E;</div>
   <p>Happy Birthday Mammy</p>
   <small>I made something for you</small>
-  <button id="start">Click here</button>
+  <button id="start" disabled>Loading...</button>
 </div>
 <script>
 // ===== Change your message here (letters A-Z and spaces) =====
@@ -312,7 +316,7 @@ const TRACKS = [
   { id: "2XRn6Qu0Wd1KvOND8JbaTx", title: "", lyrics: `` }
 ];
 const $ = id => document.getElementById(id);
-let player, wanted = false, tucked = false;
+let player, wanted = false;
 const audio = {
   paused: true, position: 0, duration: 0, loop: false,
   get currentTime() { return this.position; },
@@ -403,14 +407,14 @@ TRACKS.forEach((t, i) => {
 window.onSpotifyIframeApiReady = api => {
   api.createController($("spot"), { uri: "spotify:track:" + TRACKS[current].id, width: "100%", height: 80 }, c => {
     player = c;
+    setTimeout(ready, 800);
     let ended = false;
     c.addListener("ready", () => { if (wanted) c.play(); });
     c.addListener("playback_update", e => {
       const d = e.data;
-      // Once the first song is playing, close the menu so the heart and lyrics show
-      if (!d.isPaused && !tucked && $("intro").classList.contains("gone")) { tucked = true; setTimeout(() => $("widget").classList.remove("open"), 1500); }
       audio.paused = d.isPaused; audio.position = d.position / 1000; audio.duration = d.duration / 1000;
       icons();
+      if (!d.isPaused) $("hint").style.opacity = 0;
       $("len").textContent = clock(audio.duration);
       if (!dragging && d.duration) {
         $("now").textContent = clock(audio.position);
@@ -437,11 +441,14 @@ $("shuffle").style.opacity = $("loop").style.opacity = .5;
 $("words").onclick = () => { lyricsOn = !lyricsOn; $("words").textContent = "Lyrics: " + (lyricsOn ? "On" : "Off"); };
 $("open").onclick = () => $("widget").classList.toggle("open");
 
+function ready() { $("start").disabled = false; $("start").textContent = "Click here"; }
+setTimeout(ready, 6000);   // never leave the button stuck
+
 // Opening screen: one tap starts the music and a big heart burst
 $("start").onclick = () => {
   play();
   $("intro").classList.add("gone");
-  $("widget").classList.add("open");   // shows the Spotify play button in case it is needed
+  setTimeout(() => { if (audio.paused) { $("hint").style.opacity = 1; } }, 3000);
   start = performance.now();
   for (let i = 0; i < 4; i++) setTimeout(() => {
     burst(W / 2, heartY);
