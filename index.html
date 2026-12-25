@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://open.spotify.com">
 <title>I Love You ♥︎</title>
 <style>
   html, body { margin:0; height:100%; overflow:hidden; background:#2b0020; }
@@ -52,6 +53,10 @@
   #intro.gone { opacity:0; pointer-events:none; }
   #start { font:italic 30px Georgia, serif; padding:16px 36px; border-radius:40px; background:#ff5ca8; box-shadow:0 0 30px #ff2d8d; animation:pulse 1.3s infinite; }
   @keyframes pulse { 15% { transform:scale(1.09); } 30% { transform:scale(1); } 42% { transform:scale(1.05); } }
+  #intro { align-content:center; justify-items:center; gap:14px; text-align:center; background:radial-gradient(circle, #5c0640, #1c0015 70%); }
+  #intro .big { font-size:96px; line-height:1; color:#ff5ca8; text-shadow:0 0 40px #ff2d8d; animation:pulse 1.3s infinite; }
+  #intro p { margin:0; font:italic 30px Georgia, serif; text-shadow:0 0 18px #ff2d8d; }
+  #start { margin-top:18px; font-size:24px; }
 </style>
 </head>
 <body>
@@ -73,13 +78,17 @@
       <button id="fwd" aria-label="Next"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M17 5h2v14h-2zM4 5l12 7-12 7z"/></svg></button>
       <button id="loop" aria-label="Repeat"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 6h11V3l5 4-5 4V8H8v4H6zM18 18H7v3l-5-4 5-4v3h9v-4h2z"/></svg></button>
     </div>
-    <div class="row"><small>Volume</small><input id="vol" type="range" min="0" max="100" value="25" aria-label="Volume"><small id="volText">25%</small></div>
-    <div class="spread"><small id="count"></small><button id="words" style="font-size:13px">Lyrics: On</button></div>
+        <div class="spread"><small id="count"></small><button id="words" style="font-size:13px">Lyrics: On</button></div>
     <div class="row center" id="list"></div>
+    <div id="spot"></div>
   </div></div>
 </div>
-<div id="intro"><button id="start">Click here</button></div>
-<audio id="audio" preload="auto"></audio>
+<div id="intro">
+  <div class="big">♥&#xFE0E;</div>
+  <p>Happy Birthday Mammy</p>
+  <small>I made something for you</small>
+  <button id="start">Click here</button>
+</div>
 <script>
 // ===== Change your message here (letters A-Z and spaces) =====
 const MESSAGE = "I LOVE YOU";
@@ -258,7 +267,7 @@ function draw(now) {
     ctx.globalAlpha = Math.min(1, wait);
     ctx.fillText("For " + NAME, W/2, heartY - scale * 18.5, W * .9);
   }
-  if (NOTES.length && wait > 0) {
+  if (NOTES.length && wait > 0 && (audio.paused || !lyricsOn)) {   // below the heart only when not inside it
     ctx.globalAlpha = Math.min(1, Math.sin(Math.PI * (wait % 3.5) / 3.5) * 2);
     ctx.fillText(NOTES[Math.floor(wait / 3.5) % NOTES.length], W/2, textY + gap * 4 + size * 2, W * .9);
   }
@@ -295,24 +304,30 @@ setup();
 requestAnimationFrame(draw);
 
 // ===== Music =====
-// Put song1.mp3, song2.mp3, song3.mp3 in the same folder as this page.
-// Type the song names in title. Paste lyrics between the backticks ` `,
+// Type the song names in title, or leave empty to load them from Spotify. Paste lyrics between the backticks ` `,
 // one line per row, with the time first, like [0:15] your line
 const TRACKS = [
-  { file: "song1.mp3", cover: "cover1.jpg", title: "Song 1", lyrics: `` },
-  { file: "song2.mp3", cover: "cover2.jpg", title: "Song 2", lyrics: `` },
-  { file: "song3.mp3", cover: "cover3.jpg", title: "Song 3", lyrics: `` }
+  { id: "0dfujUYlc3cQRWHGPdnEBW", title: "", lyrics: `` },
+  { id: "2XXpLFPZGxgtohTd79DjZO", title: "", lyrics: `` },
+  { id: "2XRn6Qu0Wd1KvOND8JbaTx", title: "", lyrics: `` }
 ];
 const $ = id => document.getElementById(id);
-const audio = $("audio");
+let player, wanted = false, tucked = false;
+const audio = {
+  paused: true, position: 0, duration: 0, loop: false,
+  get currentTime() { return this.position; },
+  set currentTime(t) { this.position = t; if (player) player.seek(t); },
+  play() { wanted = true; if (player) player.play(); return Promise.resolve(); },
+  pause() { wanted = false; if (player) player.pause(); }
+};
+const name = i => TRACKS[i].title || "Song " + (i + 1);
 const svg = d => '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="' + d + '"/></svg>';
 const clock = t => Math.floor(t / 60) + ":" + String(Math.floor(t) % 60).padStart(2, "0");
 let current = 0, lyricsOn = true, shuffle = false, dragging = false, missing = false;
-audio.volume = .25;
 
 function lyricLine() {
   const lines = TRACKS[current].lyrics.split("\n").map(l => l.trim()).filter(Boolean);
-  if (!lines.length) return audio.paused ? "" : "♪ " + TRACKS[current].title + " ♪";
+  if (!lines.length) return audio.paused ? "" : NOTES[Math.floor(audio.currentTime / 5) % NOTES.length];
   const timed = lines.map(l => l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/)).filter(Boolean);
   if (timed.length) {
     let text = "♪";
@@ -323,9 +338,12 @@ function lyricLine() {
 }
 
 // Keeps the words inside the heart by shrinking long lines
+let shownLine = "", lineAt = 0;
 function drawLyrics() {
-  const text = missing ? "Add " + TRACKS[current].file : lyricsOn ? lyricLine() : "";
+  const text = lyricsOn ? lyricLine() : "";
   if (!text) return;
+  if (text !== shownLine) { shownLine = text; lineAt = performance.now(); }
+  const k = Math.min(1, (performance.now() - lineAt) / 350);   // new line fades and rises in
   const max = scale * 20;
   let size = Math.max(13, scale * 2.3), rows;
   do {
@@ -337,17 +355,17 @@ function drawLyrics() {
       else rows[i] = test;
     });
   } while (rows.length > 4 && --size > 8);
-  ctx.globalAlpha = 1; ctx.fillStyle = "#fff";
+  ctx.globalAlpha = k; ctx.fillStyle = "#fff"; ctx.shadowColor = "#ff2d8d"; ctx.shadowBlur = 16;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  rows.forEach((r, i) => ctx.fillText(r, W / 2, heartY - scale * 2 + (i - (rows.length - 1) / 2) * size * 1.25, max));
+  rows.forEach((r, i) => ctx.fillText(r, W / 2, heartY - scale * 2 + (1 - k) * 14 + (i - (rows.length - 1) / 2) * size * 1.25, max));
 }
 
 function show() {
   const t = TRACKS[current];
-  $("title").textContent = t.title;
-  $("next").textContent = shuffle ? "Shuffle is on" : "Up next: " + TRACKS[(current + 1) % TRACKS.length].title;
+  $("title").textContent = name(current);
+  $("next").textContent = shuffle ? "Shuffle is on" : "Up next: " + name((current + 1) % TRACKS.length);
   $("count").textContent = (current + 1) + " of " + TRACKS.length + " songs";
-  $("art").src = t.cover;
+  $("art").src = t.cover || blank;
   [...$("list").children].forEach((b, i) => b.classList.toggle("on", i === current));
 }
 function icons() {
@@ -357,7 +375,8 @@ function icons() {
 function load(i) {
   current = (i + TRACKS.length) % TRACKS.length;
   missing = false;
-  audio.src = TRACKS[current].file;
+  audio.position = 0; audio.duration = 0;
+  if (player) player.loadUri("spotify:track:" + TRACKS[current].id);
   $("seek").value = 0; $("now").textContent = "0:00"; $("len").textContent = "--:--";
   show();
 }
@@ -370,29 +389,48 @@ const blank = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www
 $("art").onerror = e => e.target.src = blank;
 TRACKS.forEach((t, i) => {
   const b = document.createElement("button"), img = document.createElement("img"), label = document.createElement("span");
-  img.onerror = () => { img.onerror = null; img.src = blank; };
-  img.src = t.cover; img.alt = ""; label.textContent = t.title;
+  img.src = blank; img.alt = ""; label.textContent = name(i);
   b.append(img, label);
   b.onclick = () => go(i);
   $("list").appendChild(b);
+  fetch("https://open.spotify.com/oembed?url=https://open.spotify.com/track/" + t.id)
+    .then(r => r.json()).then(d => {
+      t.title = t.title || d.title; t.cover = d.thumbnail_url;
+      img.src = t.cover; label.textContent = name(i); show();
+    }).catch(() => {});
 });
 
-audio.onplay = audio.onpause = icons;
-audio.onerror = () => missing = true;
-audio.onloadedmetadata = () => $("len").textContent = clock(audio.duration);
-audio.ontimeupdate = () => {
-  if (dragging || !audio.duration) return;
-  $("now").textContent = clock(audio.currentTime);
-  $("seek").value = audio.currentTime / audio.duration * 1000;
+window.onSpotifyIframeApiReady = api => {
+  api.createController($("spot"), { uri: "spotify:track:" + TRACKS[current].id, width: "100%", height: 80 }, c => {
+    player = c;
+    let ended = false;
+    c.addListener("ready", () => { if (wanted) c.play(); });
+    c.addListener("playback_update", e => {
+      const d = e.data;
+      // Once the first song is playing, close the menu so the heart and lyrics show
+      if (!d.isPaused && !tucked && $("intro").classList.contains("gone")) { tucked = true; setTimeout(() => $("widget").classList.remove("open"), 1500); }
+      audio.paused = d.isPaused; audio.position = d.position / 1000; audio.duration = d.duration / 1000;
+      icons();
+      $("len").textContent = clock(audio.duration);
+      if (!dragging && d.duration) {
+        $("now").textContent = clock(audio.position);
+        $("seek").value = d.position / d.duration * 1000;
+      }
+      const done = d.duration > 0 && d.position >= d.duration - 500;
+      if (done && !ended) go(audio.loop ? current : nextIndex());
+      ended = done;
+    });
+  });
 };
-audio.onended = () => go(nextIndex());
+const sdk = document.createElement("script");
+sdk.src = "https://open.spotify.com/embed/iframe-api/v1";
+document.body.appendChild(sdk);
 
 $("play").onclick = $("mini").onclick = () => audio.paused ? play() : audio.pause();
 $("prev").onclick = () => go(current - 1);
 $("fwd").onclick = () => go(nextIndex());
 $("seek").oninput = () => { dragging = true; $("now").textContent = clock($("seek").value / 1000 * (audio.duration || 0)); };
 $("seek").onchange = () => { dragging = false; if (audio.duration) audio.currentTime = $("seek").value / 1000 * audio.duration; };
-$("vol").oninput = () => { audio.volume = $("vol").value / 100; $("volText").textContent = $("vol").value + "%"; };
 $("shuffle").onclick = () => { shuffle = !shuffle; $("shuffle").style.opacity = shuffle ? 1 : .5; show(); };
 $("loop").onclick = () => { audio.loop = !audio.loop; $("loop").style.opacity = audio.loop ? 1 : .5; };
 $("shuffle").style.opacity = $("loop").style.opacity = .5;
@@ -403,6 +441,7 @@ $("open").onclick = () => $("widget").classList.toggle("open");
 $("start").onclick = () => {
   play();
   $("intro").classList.add("gone");
+  $("widget").classList.add("open");   // shows the Spotify play button in case it is needed
   start = performance.now();
   for (let i = 0; i < 4; i++) setTimeout(() => {
     burst(W / 2, heartY);
